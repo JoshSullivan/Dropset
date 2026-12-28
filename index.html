@@ -31,7 +31,9 @@ h2{font:400 28px/1.12 var(--sans);letter-spacing:-.02em}
 .top{display:flex;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top)) 20px 8px;border-bottom:1px solid var(--rule)}
 .mark{width:26px;height:26px;flex:none;fill:none;stroke:var(--bone);stroke-width:2}.mark circle:last-child{fill:var(--green);stroke:none}
 h1{font:700 14px/1.1 var(--sans);font-stretch:151%;text-transform:uppercase;white-space:nowrap}
-#stat{margin-left:auto;font:500 13px/1.4 var(--mono);text-transform:uppercase}
+.info{margin-left:auto;display:flex;align-items:center;gap:4px 18px}
+#ver{font:500 13px/1.4 var(--mono);color:var(--dim);white-space:nowrap}
+#stat{font:500 13px/1.4 var(--mono);text-transform:uppercase}
 #stat::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--grey)}
 #stat.on::before{background:var(--green)}
 #conn{color:var(--green);border-color:var(--green)}
@@ -138,7 +140,7 @@ html,body{height:auto}body{min-height:100svh}
 }
 @media (max-width:600px){
 h1{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
-#stat{margin-left:0;margin-right:auto}.top{gap:8px;padding-left:14px;padding-right:14px}.top button{padding:8px 10px}
+.info{margin:0 auto 0 0;flex-direction:column;align-items:flex-start;gap:0}.top{gap:8px;padding-left:14px;padding-right:14px}.top button{padding:8px 10px}
 .bar{padding:12px 16px;font-size:13px}.games{grid-template-columns:1fr}.game{min-height:0}.game:nth-child(even){border-left:0}
 .set{padding:8px 16px;flex-wrap:wrap}.seg button{min-width:44px;padding:8px}
 .go{flex-wrap:wrap}.go .main{order:-1;flex:1 0 100%}.go button:not(.main){flex:1;min-height:56px;border-top:1px solid var(--rule)}.go .main+button{border-left:0}table{font-size:clamp(17px,calc(46cqh/var(--rows)),24px)}.rd{display:none}td,table th{padding:2px 8px}th:first-child,td:first-child{width:60px}tbody th{width:auto}.upnow div{padding:12px 14px}.pins{gap:4px;height:32px}.go .main{font-size:16px}.go button{padding-left:14px;padding-right:14px}
@@ -152,7 +154,8 @@ h1{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
 <header class="top">
   <svg class="mark" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="8.5"/><path d="M13 0v8M13 18v8M0 13h8M18 13h8"/><circle cx="13" cy="13" r="2.5"/></svg>
   <h1>Target Party</h1>
-  <span id="stat" role="status">Not connected</span>
+  <!-- Raise this with every change, so you can see which version a device is running. -->
+  <div class="info"><span id="ver">v4 · Dec 27</span><span id="stat" role="status">Not connected</span></div>
   <button id="opt">Options</button><button id="conn">Connect</button>
 </header>
 <div id="note" role="status" hidden><span></span><button data-act="demo">Try the demo</button></div>
