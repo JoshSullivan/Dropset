@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Target timer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ff6a1a">
+<style>
+:root{color-scheme:light;--field:#ff6a1a;--ink:#17130f;--steel:#e9ecee;--edge:#aeb5ba;--paper:#fff;--hit:#d3f34b;--rule:#d9d5d0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.45 "Avenir Next",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:10px;padding:8px 16px;font-weight:600;background:var(--ink);color:#fff;touch-action:manipulation}
+button:disabled{opacity:.35}
+:focus-visible{outline:3px solid #0b5cff;outline-offset:2px}
+[hidden]{display:none!important}
+.in{max-width:560px;margin:auto;padding:0 18px}
+.field{background:var(--field);padding:calc(10px + env(safe-area-inset-top)) 0 22px}
+.top{display:flex;align-items:center;gap:10px;min-height:48px}
+h1{font-size:20px;margin:0;flex:1}
+#stat{font-size:15px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#17130f22;border-radius:12px;padding:4px;margin:8px 0 14px}
+.seg button{background:none;color:var(--ink);padding:6px 4px;font-size:16px}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.pop{position:relative;width:min(76vw,300px);margin:auto}
+.disc{position:relative;z-index:1;aspect-ratio:1;border-radius:50%;background:linear-gradient(155deg,#fbfcfc,var(--steel) 45%,#c9cfd3);box-shadow:inset 0 0 0 5px var(--edge),0 7px 0 #17130f33;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.disc.hit{background:var(--hit)}.disc.wait{background:#fff}
+#time{font:700 clamp(58px,19vw,78px)/1 "DIN Alternate","Avenir Next Condensed",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#msg{font-size:16px;max-width:200px;min-height:46px;margin-top:4px}
+.stem{width:21%;height:34px;margin:-6px auto 0;background:linear-gradient(90deg,#c9cfd3,var(--steel),#aeb5ba)}
+.base{width:46%;height:16px;margin:auto;background:var(--ink);border-radius:3px}
+#go{display:block;width:100%;min-height:64px;font-size:23px;margin-top:18px;border-radius:14px}
+#fake{display:block;width:100%;margin-top:8px;background:#fff;color:var(--ink)}
+section{padding:22px 0;border-bottom:1px solid var(--rule)}
+h2{font-size:21px;margin:0 0 10px}
+ol,ul{list-style:none;margin:0;padding:0}
+#hits li,#board li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--rule);font-variant-numeric:tabular-nums}
+li b{font-size:19px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{background:#efece8;color:var(--ink)}
+.chips button[aria-pressed=true]{background:var(--ink);color:#fff}
+form{display:flex;gap:8px;margin-top:10px}
+input[type=text]{flex:1;min-height:44px;border:1px solid #8a837b;border-radius:10px;padding:0 12px;background:#fff}
+.set{display:flex;justify-content:space-between;align-items:center;min-height:52px;gap:12px}
+.set select{min-height:44px;border:1px solid #8a837b;border-radius:10px;padding:0 8px;background:#fff}
+.set input{width:26px;height:26px;accent-color:var(--ink)}
+.note{background:var(--ink);color:#fff;padding:14px 0}.note p{margin:0}
+.quiet{color:#645c54;font-size:15px;margin:8px 0 0}
+.plain{background:none;color:var(--ink);text-decoration:underline;padding:8px 0}
+summary{min-height:44px;font-weight:600;padding-top:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:260px;overflow:auto;background:#efece8;padding:10px;border-radius:8px}
+</style>
+</head>
+<body>
+<div class="note" id="nobt" hidden><div class="in"><p><b>This browser can't use Bluetooth.</b> On an iPhone or iPad, open this page's address in the free Bluefy app. On Android, a Mac or a PC, use Chrome. You can still try the demo below.</p></div></div>
+<div class="field"><div class="in">
+  <div class="top"><h1>Target timer</h1><span id="stat" role="status">Not connected</span><button id="conn">Connect</button></div>
+  <div class="seg" id="modes"></div>
+  <div class="pop"><div class="disc" id="disc"><div id="time">0.00</div><div id="msg" aria-live="polite">Connect the target to start</div></div><div class="stem"></div><div class="base"></div></div>
+  <button id="go" disabled>Start</button>
+  <button id="fake" hidden>Fake a hit</button>
+</div></div>
+<main class="in">
+  <section><h2>Who's shooting?</h2><div class="chips" id="who"></div>
+    <form id="add"><input type="text" id="name" maxlength="16" placeholder="Add a name" aria-label="Add a name" autocomplete="off"><button>Add</button></form>
+    <button class="plain" id="drop">Remove selected shooter</button></section>
+  <section id="hitsec"><h2 id="hithead">This run</h2><ol id="hits"></ol><p class="quiet" id="nohits">Hits show up here.</p></section>
+  <section id="boardsec"><h2 id="bhead">Best times</h2><ol id="board"></ol><p class="quiet" id="noboard">No saved times yet.</p><button class="plain" id="undo" hidden>Delete last saved time</button></section>
+  <section><h2>Settings</h2>
+    <label class="set" id="goalrow">Lap timer ends after<select id="goal"><option value="3">3 hits</option><option value="5">5 hits</option><option value="10">10 hits</option><option value="0">I press Stop</option></select></label>
+    <label class="set">Start delay<select id="delay"><option value="r">Random, 2 to 5 sec</option><option value="3">3 seconds</option><option value="0">None</option></select></label>
+    <label class="set">Phone beeps<input type="checkbox" id="snd" checked></label>
+    <button class="plain" id="demo">Try the demo without a target</button></section>
+  <section style="border:0"><details><summary>Bluetooth log</summary><p class="quiet">If something goes wrong, copy this and send it to Claude.</p><pre id="log"></pre><button id="copy">Copy log</button></details>
+  <p class="quiet">Eye protection on for everyone near the target. BBs bounce off steel.</p></section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const U=x=>`0000${x}-0000-1000-8000-00805f9b34fb`;
+// Commands are written to ACF1; each hit arrives as a notification on ACF3.
+const MODES={
+  1:{name:'Quick draw',ready:'One shot. Wait for the beep.'},
+  2:{name:'Lap timer',ready:'Hit it as fast as you can.'},
+  3:{name:'Practice',ready:'It resets 5 seconds after each hit.'}};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('tt-'+k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem('tt-'+k,JSON.stringify(v))}catch{}};
+let mode=load('mode',1),people=load('people',['Player 1','Player 2']),who=load('who',people[0]),runs=load('runs',[]);
+let opts=load('opts',{goal:'5',delay:'r',snd:true});
+let dev=null,cmd=null,batt=null,demo=false,phase='idle',t0=0,hits=[],timer=0,poll=0,runId=0,lock=null,busy=false;
+const lines=[];
+const log=s=>{const d=new Date();lines.push(d.toTimeString().slice(0,8)+'.'+String(d.getMilliseconds()).padStart(3,'0')+' '+s);if(lines.length>300)lines.shift();$('log').textContent=lines.join('\n')};
+const f=ms=>(ms/1000).toFixed(2);
+
+// One Bluetooth operation at a time; overlapping ones fail.
+let chain=Promise.resolve();
+const q=fn=>{const p=chain.then(fn);chain=p.catch(()=>{});return p};
+const send=n=>{
+  if(demo){log('demo send 0'+n);return Promise.resolve()}
+  if(!cmd)return Promise.reject(new Error('Not connected'));
+  const c=cmd,v=new Uint8Array([n]);
+  return q(()=>c.writeValueWithoutResponse?c.writeValueWithoutResponse(v):c.writeValue(v)).then(()=>log('sent 0'+n));
+};
+
+let ac;
+const unlock=()=>{try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume()}catch{}};
+const beep=(hz,sec)=>{if(!opts.snd||!ac)return;try{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type='square';o.frequency.value=hz;g.gain.setValueAtTime(.35,t);g.gain.setValueAtTime(.35,t+sec-.02);g.gain.linearRampToValueAtTime(0,t+sec);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+sec)}catch{}};
+const awake=async on=>{try{if(on)lock??=await navigator.wakeLock?.request('screen');else{await lock?.release();lock=null}}catch{}};
+
+const live=()=>demo||!!cmd;
+function ui(){
+  $('modes').querySelectorAll('button').forEach(b=>{b.setAttribute('aria-pressed',+b.dataset.m===mode);b.disabled=phase!=='idle'});
+  $('go').textContent=phase==='idle'?'Start':'Stop';$('go').disabled=!live();
+  $('fake').hidden=!demo;$('fake').disabled=phase!=='run';
+  $('conn').textContent=cmd?'Disconnect':busy?'Connecting':'Connect';$('conn').disabled=busy;
+  $('demo').textContent=demo?'Leave the demo':'Try the demo without a target';
+  $('drop').disabled=people.length<2||phase!=='idle';
+  $('who').replaceChildren(...people.map(p=>{const b=document.createElement('button');b.textContent=p;b.setAttribute('aria-pressed',p===who);b.disabled=phase!=='idle';b.onclick=()=>{who=p;save('who',who);ui()};return b}));
+  board();
+}
+function row(a,b){const l=document.createElement('li'),s=document.createElement('span'),x=document.createElement('b');s.textContent=a;x.textContent=b;l.append(s,x);return l}
+function drawHits(){
+  $('nohits').hidden=hits.length>0;
+  $('hits').replaceChildren(...hits.map((h,i)=>row(`Hit ${i+1}`+(i?`  (+${f(h-hits[i-1])})`:''),f(h))).reverse());
+}
+const key=()=>mode===2?'2-'+opts.goal:'1';
+function board(){
+  const none=mode===3||(mode===2&&opts.goal==='0');
+  $('boardsec').hidden=none;$('goalrow').hidden=mode!==2;if(none)return;
+  $('bhead').textContent=mode===1?'Best quick draws':`Best times for ${opts.goal} hits`;
+  const k=key(),best={};
+  for(const r of runs)if(r.k===k&&(!(r.p in best)||r.t<best[r.p]))best[r.p]=r.t;
+  const list=Object.entries(best).sort((a,b)=>a[1]-b[1]);
+  $('board').replaceChildren(...list.map(([p,t],i)=>row(`${i+1}. ${p}`,f(t))));
+  $('noboard').hidden=list.length>0;$('undo').hidden=!list.length;
+}
+const say=(m,c='')=>{$('msg').textContent=m;$('disc').className='disc '+c};
+const idle=()=>say(live()?MODES[mode].ready:'Connect the target to start');
+
+function tick(){if(phase!=='run')return;if(mode!==3)$('time').textContent=f(performance.now()-t0);requestAnimationFrame(tick)}
+async function start(){
+  unlock();const id=++runId;hits=[];drawHits();phase='wait';$('time').textContent='0.00';say('Stand by','wait');ui();awake(true);
+  const d=opts.delay==='r'?2000+Math.random()*3000:+opts.delay*1000;
+  timer=setTimeout(async()=>{
+    if(id!==runId)return;
+    phase='run';t0=performance.now();beep(1000,.35);
+    if(mode===3)$('time').textContent='0';
+    say(mode===3?'Shoot':'Go');ui();tick();
+    try{await send(mode)}catch(e){log('start failed: '+e.message);if(id===runId){finish(false);say("Couldn't start the target. Reconnect and try again.")}}
+  },d);
+}
+function finish(done){
+  clearTimeout(timer);const ran=phase==='run';phase='idle';runId++;awake(false);
+  if(ran&&live())send(0).catch(e=>log('stop failed: '+e.message));
+  if(done){
+    const t=hits.at(-1),k=key(),old=runs.filter(r=>r.k===k&&r.p===who).map(r=>r.t),pb=!old.length||t<Math.min(...old);
+    runs.push({p:who,k,t:Math.round(t)});if(runs.length>2000)runs.shift();save('runs',runs);
+    $('time').textContent=f(t);say(pb?`New best for ${who}`:`${who}, best is ${f(Math.min(...old))}`,'hit');
+    if(pb)setTimeout(()=>beep(1760,.18),220);
+  }else if(hits.length&&mode!==3){$('time').textContent=f(hits.at(-1));say(`${hits.length} ${hits.length===1?'hit':'hits'}`)}
+  else if(mode===3&&ran)say(`${hits.length===1?'hit':'hits'} this round`);
+  else{$('time').textContent='0.00';idle()}
+  ui();
+}
+function hit(){
+  if(phase!=='run'){log('hit ignored, no run going');return}
+  const t=performance.now()-t0;hits.push(t);drawHits();beep(1400,.09);
+  if(mode===1)return finish(true);
+  if(mode===2){
+    if(+opts.goal&&hits.length>=+opts.goal)return finish(true);
+    say(+opts.goal?`${hits.length} of ${opts.goal}`:`${hits.length} hits`,'hit');
+    const n=hits.length,id=runId;setTimeout(()=>{if(id===runId&&hits.length===n)$('disc').className='disc'},250);
+  }else{
+    $('time').textContent=hits.length;say('Hit. Resetting','hit');
+    const n=hits.length,id=runId;setTimeout(()=>{if(id===runId&&hits.length===n)say('Shoot')},5000);
+  }
+}
+
+function lost(){
+  if(!cmd&&!dev)return;log('disconnected');clearInterval(poll);cmd=batt=dev=null;chain=Promise.resolve();
+  if(phase!=='idle')finish(false);$('stat').textContent='Not connected';say('Target disconnected. Tap Connect.');ui();
+}
+async function readBatt(){const b=batt;if(!b)return;try{const v=await q(()=>b.readValue());if(b===batt)$('stat').textContent=`Battery ${v.getUint8(0)}%`}catch(e){log('battery: '+e.message)}}
+async function connect(){
+  unlock();
+  if(cmd){const d=dev;if(phase!=='idle')finish(false);await chain;try{d.gatt.disconnect()}catch{}lost();return}
+  if(!navigator.bluetooth){$('nobt').hidden=false;scrollTo(0,0);return}
+  if(phase!=='idle')finish(false);
+  demo=false;busy=true;ui();let d;
+  try{
+    d=await navigator.bluetooth.requestDevice({filters:[{name:'Bluetooth_Timer_Target'}],optionalServices:[U('acf0'),U('180f')]});
+    $('stat').textContent='';say('Connecting');log('found '+d.name);
+    if(!d.ttHooked){d.addEventListener('gattserverdisconnected',()=>{if(d===dev)lost()});d.ttHooked=true}
+    const g=await d.gatt.connect();log('connected');
+    const s=await g.getPrimaryService(U('acf0'));
+    const c=await s.getCharacteristic(U('acf1')),n=await s.getCharacteristic(U('acf3'));
+    n.oncharacteristicvaluechanged=null;
+    if(!n.ttHooked){n.addEventListener('characteristicvaluechanged',e=>{
+      const v=e.target.value;log('hit '+[...new Uint8Array(v.buffer,v.byteOffset,v.byteLength)].map(x=>x.toString(16).padStart(2,'0')).join(''));if(dev===d&&!demo)hit()});n.ttHooked=true}
+    await n.startNotifications();log('listening for hits');
+    dev=d;cmd=c;$('stat').textContent='Connected';
+    try{const b=await g.getPrimaryService(U('180f'));batt=await b.getCharacteristic(U('2a19'));await readBatt()}catch(e){log('no battery reading: '+e.message)}
+    poll=setInterval(()=>{if(phase!=='wait')readBatt()},10000);
+    $('time').textContent='0.00';idle();
+  }catch(e){
+    log('connect failed: '+e.name+' '+e.message);try{d?.gatt.disconnect()}catch{}dev=cmd=batt=null;$('stat').textContent='Not connected';
+    say(e.name==='NotFoundError'?'No target picked. Is it switched on?':"Couldn't connect. Close other apps using the target.");
+  }
+  busy=false;ui();
+}
+
+$('modes').replaceChildren(...Object.entries(MODES).map(([k,m])=>{const b=document.createElement('button');b.dataset.m=k;b.textContent=m.name;b.onclick=()=>{mode=+k;save('mode',mode);hits=[];drawHits();$('time').textContent=mode===3?'0':'0.00';idle();ui()};return b}));
+$('conn').onclick=connect;
+$('go').onclick=()=>phase==='idle'?start():finish(false);
+$('fake').onclick=hit;
+$('demo').onclick=()=>{if(phase!=='idle')finish(false);if(cmd){$('stat').textContent='Disconnect the target first';return}demo=!demo;$('stat').textContent=demo?'Demo':'Not connected';idle();ui();scrollTo(0,0)};
+$('add').onsubmit=e=>{e.preventDefault();const n=$('name').value.trim();if(!n)return;if(!people.includes(n))people.push(n);if(phase==='idle')who=n;save('people',people);save('who',who);$('name').value='';$('name').blur();ui()};
+$('drop').onclick=()=>{people=people.filter(p=>p!==who);who=people[0];save('people',people);save('who',who);ui()};
+$('undo').onclick=()=>{const k=key();const i=runs.findLastIndex(r=>r.k===k);if(i>=0)runs.splice(i,1);save('runs',runs);ui()};
+for(const k of['goal','delay'])$(k).value=opts[k],$(k).onchange=()=>{opts[k]=$(k).value;save('opts',opts);board()};
+$('snd').checked=opts.snd;$('snd').onchange=()=>{opts.snd=$('snd').checked;save('opts',opts)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Selected, now copy'}setTimeout(()=>$('copy').textContent='Copy log',2000)};
+if(!navigator.bluetooth)$('nobt').hidden=false;
+if(!people.includes(who))who=people[0];
+if(mode===3)$('time').textContent='0';
+ui();
+}
+</script>
+</body>
+</html>
