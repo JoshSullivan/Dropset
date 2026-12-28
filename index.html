@@ -141,7 +141,7 @@ h1{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
 #stat{margin-left:0;margin-right:auto}.top{gap:8px;padding-left:14px;padding-right:14px}.top button{padding:8px 10px}
 .bar{padding:12px 16px;font-size:13px}.games{grid-template-columns:1fr}.game{min-height:0}.game:nth-child(even){border-left:0}
 .set{padding:8px 16px;flex-wrap:wrap}.seg button{min-width:44px;padding:8px}
-.rd{display:none}td,table th{padding:2px 8px}th:first-child,td:first-child{width:60px}tbody th{width:auto}.upnow div{padding:12px 14px}.pins{gap:4px;height:32px}.go .main{font-size:16px}.go button{padding-left:14px;padding-right:14px}
+.go{flex-wrap:wrap}.go .main{order:-1;flex:1 0 100%}.go button:not(.main){flex:1;min-height:56px;border-top:1px solid var(--rule)}.go .main+button{border-left:0}table{font-size:clamp(17px,calc(46cqh/var(--rows)),24px)}.rd{display:none}td,table th{padding:2px 8px}th:first-child,td:first-child{width:60px}tbody th{width:auto}.upnow div{padding:12px 14px}.pins{gap:4px;height:32px}.go .main{font-size:16px}.go button{padding-left:14px;padding-right:14px}
 }
 @media (hover:hover){button:not(:disabled):not(.game):not(.main):not(.stop):not([aria-pressed=true]):hover{background:var(--fg);color:var(--bg)}.game:not([aria-pressed=true]):not(:disabled):hover{background:var(--black)}}
 .pop{animation:pop .35s cubic-bezier(.2,.9,.3,1)}@keyframes pop{from{transform:scale(.8)}}
@@ -163,6 +163,7 @@ h1{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
 <dialog id="dlg" class="light" aria-labelledby="dlgh">
   <h2 id="dlgh">Options</h2>
   <label class="set">Sound effects<input type="checkbox" id="snd"></label>
+  <label class="set">Shoot smart to start the next turn<input type="checkbox" id="shoot"></label>
   <label class="set">Announcer calls out turns<input type="checkbox" id="voice"></label>
   <div class="set">Play without the smart target<button data-act="demo" id="demo">Try the demo</button></div>
   <details><summary>Bluetooth log</summary><p class="mono dim">If something goes wrong, copy this and send it to Claude.</p><pre id="log"></pre><button id="copy">Copy log</button></details>
@@ -226,7 +227,7 @@ function apply(g,{smart=false,time=0,standing=g.standing,skip=false}){
       const before=Math.min(...g.players.map(best)),lead=time<before;
       p.turns.push(time);
       r.title=f(time);r.tone=lead?'good':'';
-      r.detail=lead?`${p.name} takes the lead.`:`${f(time-before)} behind the lead.`;
+      r.detail=lead?`${p.name} takes the lead.`:time===before?'Tied for the lead.':`${f(time-before)} behind the lead.`;
     }
     advance(g);
   }else if(g.id==='sweep'){
@@ -266,10 +267,10 @@ const save=(k,v)=>{try{localStorage.setItem('tt-'+k,JSON.stringify(v))}catch{}};
 const GUARD=1500,KO_LIMIT=10000;
 
 let people=load('people',['Player 1','Player 2']),pick=load('pick','run'),conf=load('conf',{}),records=load('records',{});
-let opts={snd:true,voice:true,...load('opts',{})};
+let opts={snd:true,voice:true,shoot:true,...load('opts',{})};
 let game=load('game',null);if(game?.over||!R.GAMES[game?.id])game=null;if(!R.GAMES[pick])pick='run';
 // home, ready, arm (The Run waiting for its first hit), wait, run, count, result, over
-let phase=game?'ready':'home',board=false,last=null,undo=null,turn={},runId=0,timer=0,ticks=[];
+let phase=game?'ready':'home',board=false,last=null,undo=null,turn={},runId=0,ticks=[],listening=false;
 let dev=null,cmd=null,batt=null,demo=false,poll=0,busy=false,lock=null;
 const live=()=>demo||!!cmd,playing=()=>['arm','wait','run'].includes(phase);
 
@@ -297,7 +298,7 @@ const send=n=>{
   return q(()=>c.writeValueWithoutResponse?c.writeValueWithoutResponse(v):c.writeValue(v)).then(()=>log('sent 0'+n));
 };
 function lost(){
-  if(!cmd&&!dev)return;log('disconnected');clearInterval(poll);cmd=batt=dev=null;chain=Promise.resolve();
+  if(!cmd&&!dev)return;log('disconnected');clearInterval(poll);listening=false;cmd=batt=dev=null;chain=Promise.resolve();
   $('stat').textContent='Not connected';note('The smart target disconnected. Tap Connect to carry on.');
   if(playing())abort();else render();
 }
@@ -305,7 +306,7 @@ async function readBatt(){const b=batt;if(!b)return;try{const v=await q(()=>b.re
 const noBt=()=>note("This browser can't use Bluetooth. On an iPad or iPhone, open this page in the free Bluefy app. On Android, a Mac or a PC, use Chrome.",true);
 async function connect(){
   unlock();
-  if(cmd){const d=dev;if(playing())abort();await chain;try{d.gatt.disconnect()}catch{}lost();note('');return}
+  if(cmd){const d=dev;if(playing())abort();stopClock();await chain;try{d.gatt.disconnect()}catch{}lost();note('');return}
   if(!navigator.bluetooth)return noBt();
   if(playing())abort();
   demo=false;busy=true;render();let d;
@@ -326,17 +327,26 @@ async function connect(){
     log('connect failed: '+e.name+' '+e.message);try{d?.gatt.disconnect()}catch{}dev=cmd=batt=null;$('stat').textContent='Not connected';
     note(e.name==='NotFoundError'?'No target picked. Is it switched on?':"Couldn't connect. Close other apps using the target, then try again.");
   }
-  busy=false;render();
+  busy=false;render();rest();
 }
 
 /* One turn: ready, then arm or wait, run, count, result */
 const later=(ms,fn)=>{const id=runId;ticks.push(setTimeout(()=>{if(id===runId)fn()},ms))};
-const stopClock=()=>{runId++;ticks.forEach(clearTimeout);ticks=[]};
+const stopClock=()=>{runId++;ticks.forEach(clearTimeout);ticks=[];if(listening){listening=false;send(0).catch(()=>{})}};
+// Between turns a smart hit means "ready". The pause lets stray shots from the last turn land first.
+function rest(ms=1500){
+  if(!opts.shoot||!live()||!(phase==='ready'||phase==='over'||(phase==='result'&&board)))return;
+  later(ms,()=>{const id=runId;listening=true;send(2).catch(e=>{log('listen failed: '+e.message);if(id===runId)listening=false})});
+}
 async function arm(n){const id=runId;try{await send(n)}catch(e){log('start failed: '+e.message);if(id===runId){abort();note("Couldn't start the target. Reconnect and try again.")}}}
-function startTurn(){
+function startTurn(shot){
   unlock();hush();note('');stopClock();awake(true);
-  if(game.id==='run'){phase='arm';render();arm(2);return}
+  board=false;
+  const open=()=>{phase='arm';render();arm(2)};
+  if(game.id==='run'&&shot!==true)return open();
   phase='wait';render();
+  // The shot that said "ready" must not also start the clock.
+  if(game.id==='run'){later(2000,()=>{beep(1000,.2);open()});return}
   later(game.id==='ko'?2000+Math.random()*3000:3000,()=>{
     turn.limit=game.id==='ko'?KO_LIMIT:game.opts.clock*1000;begin();beep(1000,.35);arm(game.id==='ko'?1:2);
     later(turn.limit,()=>finish(false));
@@ -350,20 +360,24 @@ function tick(){
   requestAnimationFrame(tick);
 }
 function hit(){
+  if(listening){beep(1400,.15);if(phase==='over')ACT.again();else startTurn(true);return}
   if(phase==='arm'){if(game.id==='run')begin();beep(1400,.15);return}
   if(phase!=='run'){log('hit ignored, no turn running');return}
   if(game.id==='run'&&performance.now()-turn.t0<GUARD){log('hit ignored, too soon');return}
   beep(1400,.15);finish(true);
 }
 function finish(smart){
-  turn.time=Math.round(performance.now()-turn.t0);turn.smart=smart;stopClock();
+  turn.time=Math.round((performance.now()-turn.t0)/10)*10; // Hundredths, so equal times on screen really tie.
+  turn.smart=smart;stopClock();
   if(live())send(0).catch(e=>log('stop failed: '+e.message));
+  // You only go for smart in Clean Sweep once they are all down, so the hit answers the count.
+  if(game.id==='sweep'&&smart)return settle({standing:0});
   // Skip the count when it can't change the score.
   if(game.id==='ko'||game.id==='run'||(game.id==='bank'&&!smart)||!game.standing)return settle({standing:game.standing});
   if(!smart)beep(220,.6);
   phase='count';render();
 }
-function abort(){stopClock();if(live())send(0).catch(()=>{});phase='ready';render()}
+function abort(){stopClock();if(live())send(0).catch(()=>{});phase='ready';render();rest()}
 function settle(x){
   undo=JSON.stringify({game,records});
   last=R.apply(game,{smart:turn.smart,time:turn.time,...x});
@@ -371,7 +385,12 @@ function settle(x){
   save('game',game);phase='result';board=false;render();tune(last.tone);
   speak(`${last.title.replace('+','Plus ')}. ${last.detail}`);
   // Hold the big moment, then give the whole group the scoreboard.
-  if(!game.over)later(3500,()=>{board=true;render();speak(`${game.players[game.cur].name} is up. ${last.reset?'Stand the targets back up.':''}`,true)});
+  later(3500,()=>{
+    if(game.over)return ready();
+    board=true;render();rest(500);
+    const th=game.players[R.next(game)];
+    speak(`${game.players[game.cur].name}, you're up.${th?` ${th.name} is next.`:''}${last.reset?' Stand the targets back up.':''}${opts.shoot?' Shoot the smart target when the range is clear.':''}`,true);
+  });
 }
 const recKey=(id,o)=>id+Object.values(o).join('-');
 function record(){
@@ -385,7 +404,7 @@ function ready(){
   phase=game.over?'over':'ready';
   if(phase==='over'){const w=R.winners(game);tune('good');speak(w.length?`${w.map(p=>p.name).join(' and ')} win${w.length>1?'':'s'}!`:'Game over.');save('game',null)}
   else{const j=R.next(game);speak(`${game.players[game.cur].name}, you're up.${j!==null?` ${game.players[j].name} is next.`:''}`)}
-  render();
+  render();rest(phase==='over'?6000:1500);
 }
 const optsFor=id=>Object.fromEntries(Object.entries(R.GAMES[id].opts).map(([k,[,list,d]])=>[k,list.includes(conf[id]?.[k])?conf[id][k]:d]));
 function newGame(id,names,o){unlock();game=R.create(id,names,o);last=undo=null;save('game',game);awake(true);ready()}
@@ -445,9 +464,11 @@ function stage(){
   const right=g.id==='ko'?(g.toBeat===null?'Any hit is safe':`Time to beat ${f(g.toBeat)}`):g.id==='run'?(R.winners(g).length?`Time to beat ${R.score(g,R.winners(g)[0])}`:'Fastest run wins'):`${g.opts.clock} seconds`;
   const bar=(a,b)=>`<div class="bar"><span>${esc(a)}</span><span>${esc(b)}</span></div>`;
   const all=g.opts.dummies,row=all?pins(g.standing,all):'';
-  const fake=demo?`<button data-act="fake">Fake a smart hit</button>`:'',stop=`<button class="main stop" data-act="abort">Stop turn</button>`;
+  const fake=demo?`<button data-act="fake">Fake a smart hit</button>`:'',go=(who)=>main('start',!live()?'Connect the smart target first':opts.shoot?`${who}, shoot smart when the range is clear`:`Range clear, start ${who}`,!live()),
+    fix=last&&undo?g.id==='sweep'&&last.title==='Clean sweep'?'<button data-act="recount">Not all down</button>':'<button data-act="redo">Redo turn</button>':'',
+    stop=`<button class="main stop" data-act="abort">Stop turn</button>`;
   if(phase==='ready'){
-    return ['',bar(where,right)+`<div class="mid">${ART}<p class="mono up">You're up</p>${big(p.name)}<p class="lead">${G.brief}</p>${row}</div>${strip(p)}<div class="go"><button data-act="skip">Skip turn</button>${main('start',live()?'Range clear, start':'Connect the smart target first',!live())}</div>`];
+    return ['',bar(where,right)+`<div class="mid">${ART}<p class="mono up">You're up</p>${big(p.name)}<p class="lead">${G.brief}</p>${row}</div>${strip(p)}<div class="go"><button data-act="skip">Skip turn</button>${go(p.name)}${fake}</div>`];
   }
   if(phase==='arm')return ['',bar(p.name,where)+`<div class="mid">${ART}${big('0.00','',6)}<p class="lead">Hit the smart target to start your clock</p>${row}</div><div class="go">${stop}${fake}</div>`];
   if(phase==='wait')return ['stand',bar(p.name,where)+`<div class="mid">${ART}${big('Stand by')}<p class="lead">Wait for the beep</p>${row}</div><div class="go">${stop}</div>`];
@@ -456,12 +477,12 @@ function stage(){
   if(phase==='result'){
     const nm=g.players[g.cur].name;
     const todo=g.over?'That was the last turn.':`${last.reset?`Stand all ${all} dummies back up. `:''}${nm} is up next.`;
-    const go=`<div class="go"><button data-act="redo">Redo turn</button>${main('ready',g.over?'See who won':last.reset?`Targets are up, ${nm} is on`:`${nm}, step up`)}</div>`;
-    if(board)return ['',scoreboard()+go];
-    return [last.tone,bar(last.who,G.name)+`<div class="mid">${big(last.title,'pop')}${last.detail?`<p class="lead">${esc(last.detail)}</p>`:''}<p class="mono">${esc(todo)}</p></div>${go}`];
+    const foot=`<div class="go">${fix}${g.over?main('ready','See who won'):(board?'<button data-act="skip">Skip</button>':'')+go(nm)}${board?fake:''}</div>`;
+    if(board)return ['',scoreboard()+foot];
+    return [last.tone,bar(last.who,G.name)+`<div class="mid">${big(last.title,'pop')}${last.detail?`<p class="lead">${esc(last.detail)}</p>`:''}<p class="mono">${esc(todo)}</p></div>${foot}`];
   }
   const w=R.winners(g),names=w.map(x=>x.name).join(' & ');
-  return ['good',bar(G.name,'Final')+`<div class="mid"><p class="mono up">${w.length>1?'Tied for the win':w.length?'Winner':'No winner this time'}</p>${big(names||'Game over','pop')}</div><div class="go"><button data-act="home">Pick a game</button>${main('again','Play again')}</div>`];
+  return ['good',bar(G.name,'Final')+`<div class="mid"><p class="mono up">${w.length>1?'Tied for the win':w.length?'Winner':'No winner this time'}</p>${big(names||'Game over','pop')}</div><div class="go">${fix}${main('again',opts.shoot&&live()?'Shoot smart to play again':'Play again')}${fake}</div>`];
 }
 function render(){
   const [tone,html]=stage();
@@ -483,15 +504,16 @@ const ACT={
   again:()=>{const n=game.players.map(p=>p.name);n.push(n.shift());newGame(game.id,n,game.opts)},
   home:()=>{if(phase==='over'||confirm('End this game? The scores will be lost.'))goHome()},
   start:startTurn,abort,fake:hit,ready,
-  skip:()=>{if(confirm(`Skip ${game.players[game.cur].name}'s turn? It counts as a miss.`)){turn={smart:false,time:0};settle({skip:true})}},
+  skip:()=>{if(confirm(`Skip ${game.players[game.cur].name}'s turn? It counts as a miss.`)){stopClock();turn={smart:false,time:0};settle({skip:true})}},
   count:v=>settle({standing:+v}),
-  redo:()=>{stopClock();board=false;({game,records}=JSON.parse(undo));save('game',game);save('records',records);last=null;phase='ready';hush();render()},
-  demo:()=>{if(cmd){note('Disconnect the smart target before trying the demo.');$('dlg').close();return}if(playing())abort();demo=!demo;$('stat').textContent=demo?'Demo':'Not connected';note('');$('dlg').close();render()}};
+  redo:()=>{stopClock();board=false;({game,records}=JSON.parse(undo));save('game',game);save('records',records);last=null;phase='ready';hush();render();rest()},
+  recount:()=>{stopClock();board=false;({game,records}=JSON.parse(undo));save('game',game);save('records',records);phase='count';hush();render()},
+  demo:()=>{if(cmd){note('Disconnect the smart target before trying the demo.');$('dlg').close();return}if(playing())abort();stopClock();demo=!demo;$('stat').textContent=demo?'Demo':'Not connected';note('');$('dlg').close();render();rest()}};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)ACT[b.dataset.act](b.dataset.v,b.dataset.k)});
 document.addEventListener('submit',e=>{if(e.target.id!=='add')return;e.preventDefault();const n=$('name').value.trim();
   if(n&&!people.some(p=>p.toLowerCase()===n.toLowerCase())){people.push(n);save('people',people);render();$('queue').lastElementChild.scrollIntoView({block:'nearest'})}else $('name').value='';$('name').focus()});
 $('conn').onclick=connect;$('opt').onclick=()=>$('dlg').showModal();$('shut').onclick=()=>$('dlg').close();
-for(const k of['snd','voice'])$(k).checked=opts[k],$(k).onchange=()=>{opts[k]=$(k).checked;save('opts',opts);if(!opts.voice)hush()};
+for(const k of['snd','voice','shoot'])$(k).checked=opts[k],$(k).onchange=()=>{opts[k]=$(k).checked;save('opts',opts);if(!opts.voice)hush();if(k==='shoot'&&!playing()&&phase!=='count'){if(listening)stopClock();render();rest()}};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(lines.join('\n'));$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('log'));$('copy').textContent='Selected, now copy'}setTimeout(()=>$('copy').textContent='Copy log',2000)};
 if(!navigator.bluetooth)noBt();
 render();
